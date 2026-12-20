@@ -170,7 +170,3 @@ body_paths = ["metadata.user_email"]
 - **Replay diverged on a timestamp or request ID?** Add the field path to `[canon] volatile_fields` in `tracewell.toml`.
 - **Using a non-`httpx` client (`requests`, `aiohttp`)?** Only `httpx` is hooked in v0.1.0; wrap external calls with `@tracewell.tool` instead.
 - **Worried about secrets in cassettes?** Headers are filtered by a strict allowlist (`content-type`, `accept`), and `tracewell scan` checks cassettes for common secret/PII patterns before you commit.
-
-## Contributing & License
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). Licensed under the MIT License.
