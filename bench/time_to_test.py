@@ -85,7 +85,7 @@ def main() -> None:
             config=TracewellConfig(dir=str(tests_dir / "__tracewell__")),
         ) as rec_b:
             out_b = run_agent(
-                "Please process a refund for order 118.",
+                "Please process a refund.",
                 use_fake_model=True,
                 bug_a=False,
                 bug_b=True,
@@ -102,7 +102,7 @@ def main() -> None:
         )
         res_fail = subprocess.run(
             [sys.executable, "-m", "pytest", str(bug_test), "-q"],
-            cwd=str(Path.cwd()),
+            cwd=str(root),
             capture_output=True,
             text=True,
             check=False,

@@ -6,8 +6,8 @@ from pathlib import Path
 
 import httpx
 import numpy as np
-
 from action.post_comment import MARKER, post_or_summarize
+
 from tracewell.gate.cache import CacheStats, StepCache
 from tracewell.gate.flakiness import compute_flake_score, quarantine_flaky_tests
 from tracewell.gate.report import GateReport, RegressionCard, render_gate_markdown
