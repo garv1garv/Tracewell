@@ -15,7 +15,9 @@ from rich.console import Console
 from rich.table import Table
 from rich.tree import Tree
 
+from tracewell.assertions.dsl import no_error_steps
 from tracewell.assertions.suggest import suggest_assertions
+from tracewell.blame.counterfactual import blame_steps
 from tracewell.cassette.models import Step, UnsupportedFormatVersionError
 from tracewell.cassette.store import CassetteStore
 from tracewell.config import TracewellConfig, load_config
@@ -23,6 +25,7 @@ from tracewell.export.otel import export_run_otel
 from tracewell.gate.cache import StepCache
 from tracewell.gate.report import GateReport, render_gate_markdown, render_gate_rich
 from tracewell.gate.stats import compute_mde, paired_bootstrap_ci
+from tracewell.shrink.ddmin import FailureSignature, ddmin_shrink
 
 app = typer.Typer(
     name="tracewell",
@@ -394,6 +397,86 @@ def gate(
         raise typer.Exit(code=1)
     if report.verdict == "INCONCLUSIVE":
         raise typer.Exit(code=3)
+
+
+@app.command()
+def shrink(
+    run_id: Annotated[str, typer.Argument(help="Run ID to shrink.")],
+    experimental: Annotated[
+        bool, typer.Option("--experimental", help="Enable experimental shrinker.")
+    ] = True,
+) -> None:
+    """[Experimental] Shrink a failing run to a minimal reproduction."""
+    _ = experimental
+    cfg = load_config()
+    store = CassetteStore(cfg.tracewell_dir)
+    try:
+        manifest = store.load_manifest(run_id)
+    except (FileNotFoundError, UnsupportedFormatVersionError) as exc:
+        err_console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=2) from exc
+
+    steps = store.load_steps(run_id)
+
+    def eval_fn(cand: Sequence[Step]) -> FailureSignature | None:
+        from tracewell.assertions.dsl import EvalContext
+
+        ctx = EvalContext(
+            manifest=manifest,
+            steps=list(cand),
+            output="",
+            store=store,
+            config=cfg,
+        )
+        res = no_error_steps().evaluate(ctx)
+        if not res.passed:
+            return FailureSignature(assertion_id="no_error_steps")
+        return None
+
+    result = ddmin_shrink(steps, eval_fn)
+    console.print(
+        f"[yellow][Experimental][/yellow] Shrunk {result.original_count} -> "
+        f"{result.minimal_count} steps (ratio={result.ratio:.2f}, replays={result.replays_used})"
+    )
+
+
+@app.command()
+def blame(
+    run_id: Annotated[str, typer.Argument(help="Failing Run ID.")],
+    good: Annotated[str, typer.Option("--good", help="Known-good Run ID.")],
+) -> None:
+    """[Experimental] Rank candidate culprit steps via counterfactual patching."""
+    cfg = load_config()
+    store = CassetteStore(cfg.tracewell_dir)
+    try:
+        bad_manifest = store.load_manifest(run_id)
+        bad_steps = store.load_steps(run_id)
+        good_steps = store.load_steps(good)
+    except (FileNotFoundError, UnsupportedFormatVersionError) as exc:
+        err_console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=2) from exc
+
+    def is_failing(cand: Sequence[Step]) -> bool:
+        from tracewell.assertions.dsl import EvalContext
+
+        ctx = EvalContext(
+            manifest=bad_manifest,
+            steps=list(cand),
+            output="",
+            store=store,
+            config=cfg,
+        )
+        return not no_error_steps().evaluate(ctx).passed
+
+    report = blame_steps(
+        bad_steps,
+        good_steps,
+        is_failing,
+        label_fn=lambda s: f"#{s.seq} {s.name}",
+    )
+    console.print(f"[yellow]{report.disclaimer}[/yellow]")
+    for c in report.candidates[:5]:
+        console.print(f"  - {c.label}: fix_rate={c.fix_rate:.2f} ({c.patched_description})")
 
 
 @app.command()
