@@ -19,6 +19,7 @@ from tracewell.assertions.dsl import no_error_steps
 from tracewell.assertions.suggest import suggest_assertions
 from tracewell.blame.counterfactual import blame_steps
 from tracewell.cassette.models import Step, UnsupportedFormatVersionError
+from tracewell.cassette.scan import scan_cassettes
 from tracewell.cassette.store import CassetteStore
 from tracewell.config import TracewellConfig, load_config
 from tracewell.export.otel import export_run_otel
@@ -477,6 +478,22 @@ def blame(
     console.print(f"[yellow]{report.disclaimer}[/yellow]")
     for c in report.candidates[:5]:
         console.print(f"  - {c.label}: fix_rate={c.fix_rate:.2f} ({c.patched_description})")
+
+
+@app.command()
+def scan(
+    path: Annotated[Path | None, typer.Option("--path", help="Directory to scan.")] = None,
+) -> None:
+    """Scan cassettes for likely secrets or PII before committing to git."""
+    cfg = load_config()
+    target = path or cfg.tracewell_dir
+    findings = scan_cassettes(target)
+    if not findings:
+        console.print(f"[green]No secret/PII patterns found in {target}.[/green]")
+        return
+    for f in findings:
+        console.print(f"[red]Found {f.pattern_name}[/red] in {f.file}")
+    raise typer.Exit(code=1)
 
 
 @app.command()
