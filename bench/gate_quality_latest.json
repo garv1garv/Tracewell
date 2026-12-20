@@ -1,0 +1,30 @@
+{
+  "budget": 10,
+  "n_trials": 200,
+  "rows": [
+    {
+      "effect_pp": 0,
+      "naive_rate": 0.085,
+      "bootstrap_rate": 0.005,
+      "sprt_rate": 0.02,
+      "sprt_avg_runs": 9.91,
+      "mde_pp": 62.6
+    },
+    {
+      "effect_pp": 15,
+      "naive_rate": 0.195,
+      "bootstrap_rate": 0.11,
+      "sprt_rate": 0.28,
+      "sprt_avg_runs": 9.18,
+      "mde_pp": 62.6
+    },
+    {
+      "effect_pp": 30,
+      "naive_rate": 0.305,
+      "bootstrap_rate": 0.435,
+      "sprt_rate": 0.75,
+      "sprt_avg_runs": 5.84,
+      "mde_pp": 62.6
+    }
+  ]
+}

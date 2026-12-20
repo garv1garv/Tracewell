@@ -1,0 +1,53 @@
+name: "Tracewell CI Gate"
+description: "Run Tracewell statistical regression gate and post a sticky PR comment."
+inputs:
+  baseline:
+    description: "Baseline git ref"
+    required: false
+    default: "origin/main"
+  budget:
+    description: "Max runs per test"
+    required: false
+    default: "5"
+  alpha:
+    description: "Significance level"
+    required: false
+    default: "0.05"
+  delta:
+    description: "Minimum regression threshold"
+    required: false
+    default: "0.10"
+  fail-on-inconclusive:
+    description: "Fail if gate verdict is inconclusive"
+    required: false
+    default: "false"
+  github-token:
+    description: "GitHub token for PR comments and commit status"
+    required: false
+    default: ""
+
+runs:
+  using: "composite"
+  steps:
+    - name: Run Tracewell Gate
+      shell: bash
+      run: |
+        set +e
+        tracewell gate \
+          --baseline "${{ inputs.baseline }}" \
+          --budget-runs "${{ inputs.budget }}" \
+          --alpha "${{ inputs.alpha }}" \
+          --delta "${{ inputs.delta }}" \
+          --format markdown > tracewell-report.md
+        GATE_EXIT=$?
+        echo "GATE_EXIT=$GATE_EXIT" >> $GITHUB_ENV
+        cat tracewell-report.md
+        python "${{ github.action_path }}/post_comment.py" \
+          --report tracewell-report.md \
+          --exit-code "$GATE_EXIT"
+        if [ "$GATE_EXIT" -eq 3 ] && [ "${{ inputs.fail-on-inconclusive }}" != "true" ]; then
+          exit 0
+        fi
+        exit "$GATE_EXIT"
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}

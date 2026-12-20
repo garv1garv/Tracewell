@@ -105,13 +105,13 @@ def agent_test(
     """
 
     def decorator(fn: F) -> F:
-        fn._tracewell_agent_test = {"runs": runs, "cassette": cassette}
+        fn._tracewell_agent_test = {"runs": runs, "cassette": cassette}  # type: ignore[attr-defined]
 
         @functools.wraps(fn)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             return fn(*args, **kwargs)
 
-        wrapper._tracewell_agent_test = {"runs": runs, "cassette": cassette}
+        wrapper._tracewell_agent_test = {"runs": runs, "cassette": cassette}  # type: ignore[attr-defined]
         return wrapper  # type: ignore[return-value]
 
     return decorator

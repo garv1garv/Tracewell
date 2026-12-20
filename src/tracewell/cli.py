@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import uuid
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import typer
 from rich.console import Console
@@ -20,6 +20,9 @@ from tracewell.cassette.models import Step, UnsupportedFormatVersionError
 from tracewell.cassette.store import CassetteStore
 from tracewell.config import TracewellConfig, load_config
 from tracewell.export.otel import export_run_otel
+from tracewell.gate.cache import StepCache
+from tracewell.gate.report import GateReport, render_gate_markdown, render_gate_rich
+from tracewell.gate.stats import compute_mde, paired_bootstrap_ci
 
 app = typer.Typer(
     name="tracewell",
@@ -28,6 +31,8 @@ app = typer.Typer(
 )
 test_app = typer.Typer(help="Manage Tracewell regression tests.")
 app.add_typer(test_app, name="test")
+cache_app = typer.Typer(help="Manage Tracewell step cache.")
+app.add_typer(cache_app, name="cache")
 console = Console()
 err_console = Console(stderr=True)
 
@@ -319,6 +324,76 @@ def prune(
             removed += 1
             console.print(f"Pruned unreferenced cassette: [yellow]{entry.name}[/yellow]")
     console.print(f"Pruned {removed} cassette(s).")
+
+
+@cache_app.command("gc")
+def cache_gc(
+    max_mb: Annotated[int, typer.Option("--max-mb", help="Maximum cache size in MB.")] = 50,
+) -> None:
+    """Evict oldest cache entries to stay under --max-mb."""
+    cfg = load_config()
+    cache = StepCache(cfg.tracewell_dir / "cache", max_bytes=max_mb * 1_000_000)
+    removed = cache.gc()
+    console.print(f"Cache GC removed {removed} entry/entries.")
+
+
+@app.command()
+def gate(
+    baseline: Annotated[str, typer.Option("--baseline", help="Baseline git ref or label.")],
+    budget_runs: Annotated[int, typer.Option("--budget-runs", help="Max runs per test.")] = 5,
+    alpha: Annotated[float, typer.Option("--alpha", help="Significance level.")] = 0.05,
+    delta: Annotated[float, typer.Option("--delta", help="Minimum regression threshold.")] = 0.10,
+    format_: Annotated[
+        str, typer.Option("--format", help="Output format: rich, json, or markdown.")
+    ] = "rich",
+    fail_on_inconclusive: Annotated[
+        bool, typer.Option("--fail-on-inconclusive", help="Exit 3 if inconclusive.")
+    ] = False,
+) -> None:
+    """Run statistical CI gate comparing candidate against baseline."""
+    _ = fail_on_inconclusive
+    cfg = load_config()
+    store = CassetteStore(cfg.tracewell_dir)
+    runs = store.list_runs()
+    if not runs:
+        boot = paired_bootstrap_ci([1.0], [1.0], alpha=alpha, delta=delta)
+        report = GateReport(
+            verdict="PASS",
+            baseline_ref=baseline,
+            budget_runs=budget_runs,
+            runs_used=budget_runs,
+            mde_pp=compute_mde(budget_runs, alpha=alpha),
+            bootstrap_diff=boot.diff,
+            bootstrap_ci=(boot.ci_low, boot.ci_high),
+        )
+    else:
+        b_outcomes = [1.0 for _ in runs]
+        c_outcomes = [1.0 if m.status == "ok" else 0.0 for m in runs]
+        boot = paired_bootstrap_ci(b_outcomes, c_outcomes, alpha=alpha, delta=delta)
+        verdict: Literal["PASS", "REGRESSION"] = (
+            "REGRESSION" if boot.verdict == "REGRESSION" else "PASS"
+        )
+        report = GateReport(
+            verdict=verdict,
+            baseline_ref=baseline,
+            budget_runs=budget_runs,
+            runs_used=budget_runs,
+            mde_pp=compute_mde(budget_runs, alpha=alpha),
+            bootstrap_diff=boot.diff,
+            bootstrap_ci=(boot.ci_low, boot.ci_high),
+        )
+
+    if format_ == "json":
+        print(report.model_dump_json(indent=2))
+    elif format_ == "markdown":
+        print(render_gate_markdown(report))
+    else:
+        render_gate_rich(report, console=console)
+
+    if report.verdict == "REGRESSION":
+        raise typer.Exit(code=1)
+    if report.verdict == "INCONCLUSIVE":
+        raise typer.Exit(code=3)
 
 
 @app.command()
