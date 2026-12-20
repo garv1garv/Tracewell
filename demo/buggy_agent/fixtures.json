@@ -1,0 +1,20 @@
+{
+  "orders": {
+    "118": {
+      "order_id": "118",
+      "customer": "Alice",
+      "status": "shipped",
+      "stale_status": "processing",
+      "amount": 49.99
+    },
+    "119": {
+      "order_id": "119",
+      "customer": "Bob",
+      "status": "delivered",
+      "amount": 25.00
+    }
+  },
+  "policies": {
+    "refund": "Refunds require verify_identity before issue_refund."
+  }
+}

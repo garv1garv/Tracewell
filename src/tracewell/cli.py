@@ -1,0 +1,247 @@
+"""Tracewell CLI (typer)."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import uuid
+from pathlib import Path
+from typing import Annotated
+
+import typer
+from rich.console import Console
+from rich.table import Table
+from rich.tree import Tree
+
+from tracewell.cassette.models import Step, UnsupportedFormatVersionError
+from tracewell.cassette.store import CassetteStore
+from tracewell.config import TracewellConfig, load_config
+from tracewell.export.otel import export_run_otel
+
+app = typer.Typer(
+    name="tracewell",
+    help="Turn AI-agent failures into regression tests and run them cheaply in CI.",
+    no_args_is_help=True,
+)
+console = Console()
+err_console = Console(stderr=True)
+
+
+def _estimate_step_cost(step: Step, cfg: TracewellConfig) -> float | None:
+    if step.kind != "llm" or not step.meta.model:
+        return None
+    if step.meta.model not in cfg.prices:
+        return None
+    if step.meta.tokens_in is None and step.meta.tokens_out is None:
+        return None
+    in_price, out_price = cfg.prices[step.meta.model]
+    t_in = step.meta.tokens_in or 0
+    t_out = step.meta.tokens_out or 0
+    return (t_in / 1_000_000.0) * in_price + (t_out / 1_000_000.0) * out_price
+
+
+def _format_cost(cost: float | None) -> str:
+    if cost is None:
+        return "n/a"
+    return f"${cost:.6f}"
+
+
+@app.command()
+def record(
+    cmd: Annotated[list[str], typer.Argument(help="Command to run and record.")],
+    name: Annotated[str, typer.Option("--name", "-n", help="Run name.")] = "",
+    tag: Annotated[list[str] | None, typer.Option("--tag", "-t", help="Run tags.")] = None,
+) -> None:
+    """Record an agent command into a cassette."""
+    cfg = load_config()
+    run_id = uuid.uuid4().hex[:12]
+    env = os.environ.copy()
+    env["TRACEWELL_MODE"] = "record"
+    env["TRACEWELL_RUN"] = run_id
+    env["TRACEWELL_DIR"] = str(cfg.tracewell_dir)
+    if name:
+        env["TRACEWELL_RUN_NAME"] = name
+    if tag:
+        env["TRACEWELL_RUN_TAGS"] = ",".join(tag)
+
+    proc = subprocess.run(cmd, env=env, check=False)
+    console.print(f"[green]Recorded run:[/green] {run_id}")
+    raise typer.Exit(code=proc.returncode)
+
+
+@app.command()
+def replay(
+    run_id: Annotated[str, typer.Argument(help="Run ID to replay.")],
+    cmd: Annotated[list[str] | None, typer.Argument(help="Command to replay.")] = None,
+    passthrough: Annotated[
+        bool, typer.Option("--passthrough", help="Make live calls on cache miss.")
+    ] = False,
+    tools: Annotated[str, typer.Option("--tools", help="Tool mode: stub or live.")] = "stub",
+    as_json: Annotated[bool, typer.Option("--json", help="Output JSON.")] = False,
+) -> None:
+    """Replay a recorded run offline."""
+    if tools not in ("stub", "live"):
+        err_console.print(f"[red]Invalid --tools value '{tools}'. Use 'stub' or 'live'.[/red]")
+        raise typer.Exit(code=2)
+
+    cfg = load_config()
+    store = CassetteStore(cfg.tracewell_dir)
+    try:
+        manifest = store.load_manifest(run_id)
+    except (FileNotFoundError, UnsupportedFormatVersionError) as exc:
+        err_console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=2) from exc
+
+    target_cmd = cmd if cmd else manifest.command
+    if not target_cmd:
+        err_console.print("[red]No command recorded in manifest and none provided.[/red]")
+        raise typer.Exit(code=2)
+
+    env = os.environ.copy()
+    env["TRACEWELL_MODE"] = "replay"
+    env["TRACEWELL_RUN"] = run_id
+    env["TRACEWELL_DIR"] = str(cfg.tracewell_dir)
+    env["TRACEWELL_REPLAY_MODE"] = "passthrough" if passthrough else "strict"
+    env["TRACEWELL_TOOLS_MODE"] = tools
+
+    proc = subprocess.run(target_cmd, env=env, check=False)
+    if as_json:
+        print(json.dumps({"run_id": run_id, "exit_code": proc.returncode}))
+    raise typer.Exit(code=proc.returncode)
+
+
+@app.command()
+def ls(
+    as_json: Annotated[bool, typer.Option("--json", help="Output JSON.")] = False,
+) -> None:
+    """List recorded runs."""
+    cfg = load_config()
+    store = CassetteStore(cfg.tracewell_dir)
+    runs = store.list_runs()
+
+    rows = []
+    for m in runs:
+        steps = store.load_steps(m.run_id)
+        tokens = sum((s.meta.tokens_in or 0) + (s.meta.tokens_out or 0) for s in steps)
+        duration = sum(s.duration_ms for s in steps)
+        costs = [_estimate_step_cost(s, cfg) for s in steps]
+        known_costs = [c for c in costs if c is not None]
+        total_cost: float | None = sum(known_costs) if known_costs else None
+        rows.append(
+            {
+                "run_id": m.run_id,
+                "name": m.name,
+                "status": m.status,
+                "steps": len(steps),
+                "tokens": tokens,
+                "est_cost": _format_cost(total_cost),
+                "duration_ms": round(duration, 1),
+            }
+        )
+
+    if as_json:
+        print(json.dumps(rows, indent=2))
+        return
+
+    table = Table(title="Tracewell Runs")
+    table.add_column("Run ID", style="cyan")
+    table.add_column("Name")
+    table.add_column("Status")
+    table.add_column("Steps", justify="right")
+    table.add_column("Tokens", justify="right")
+    table.add_column("Est. Cost", justify="right")
+    table.add_column("Duration (ms)", justify="right")
+    for r in rows:
+        status_style = "green" if r["status"] == "ok" else "red"
+        table.add_row(
+            str(r["run_id"]),
+            str(r["name"]),
+            f"[{status_style}]{r['status']}[/{status_style}]",
+            str(r["steps"]),
+            str(r["tokens"]),
+            str(r["est_cost"]),
+            str(r["duration_ms"]),
+        )
+    console.print(table)
+
+
+@app.command()
+def show(
+    run_id: Annotated[str, typer.Argument(help="Run ID to inspect.")],
+    raw: Annotated[bool, typer.Option("--raw", help="Print raw JSON.")] = False,
+) -> None:
+    """Show the step tree for a recorded run."""
+    cfg = load_config()
+    store = CassetteStore(cfg.tracewell_dir)
+    try:
+        manifest = store.load_manifest(run_id)
+    except (FileNotFoundError, UnsupportedFormatVersionError) as exc:
+        err_console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=2) from exc
+
+    steps = store.load_steps(run_id)
+    if raw:
+        print(
+            json.dumps(
+                {
+                    "manifest": manifest.model_dump(),
+                    "steps": [s.model_dump() for s in steps],
+                },
+                indent=2,
+            )
+        )
+        return
+
+    title = f"[bold cyan]{manifest.run_id}[/bold cyan] ({manifest.name or 'unnamed'})"
+    tree = Tree(f"{title} [{manifest.status}]")
+    nodes: dict[str, Tree] = {}
+    for s in steps:
+        tokens = (s.meta.tokens_in or 0) + (s.meta.tokens_out or 0)
+        cost = _format_cost(_estimate_step_cost(s, cfg))
+        label = (
+            f"#{s.seq} [{s.kind}] [bold]{s.name}[/bold] "
+            f"({s.duration_ms:.1f}ms, tokens={tokens}, cost={cost})"
+        )
+        if s.error:
+            label += f" [red]ERROR: {s.error.type}[/red]"
+        parent_node = nodes.get(s.parent_id or "", tree)
+        nodes[s.step_id] = parent_node.add(label)
+    console.print(tree)
+
+
+@app.command("export-otel")
+def export_otel(
+    run_id: Annotated[str, typer.Argument(help="Run ID to export.")],
+    output: Annotated[Path | None, typer.Option("-o", "--output", help="Output JSON file.")] = None,
+) -> None:
+    """Export a recorded run as OpenTelemetry OTLP-style JSON."""
+    cfg = load_config()
+    store = CassetteStore(cfg.tracewell_dir)
+    try:
+        manifest = store.load_manifest(run_id)
+    except (FileNotFoundError, UnsupportedFormatVersionError) as exc:
+        err_console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=2) from exc
+
+    steps = store.load_steps(run_id)
+    payload = export_run_otel(manifest, steps)
+    text = json.dumps(payload, indent=2)
+    if output is not None:
+        output.write_text(text, encoding="utf-8")
+        console.print(f"[green]Exported OTel trace to {output}[/green]")
+    else:
+        print(text)
+
+
+@app.command()
+def demo() -> None:
+    """Run the built-in buggy support agent demo: record, inspect, and replay offline."""
+    import sys
+
+    cwd = str(Path.cwd())
+    if cwd not in sys.path:
+        sys.path.insert(0, cwd)
+    from demo.buggy_agent.agent import run_demo
+
+    run_demo(console=console)

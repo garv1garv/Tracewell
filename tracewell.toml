@@ -1,0 +1,39 @@
+# Tracewell configuration
+
+[tracewell]
+dir = ".tracewell"
+
+[capture]
+# Record requests whose URL path contains any of these substrings
+llm_path_patterns = [
+  "/chat/completions",
+  "/completions",
+  "/embeddings",
+  "/messages",
+]
+# Optional host patterns (empty = match any host if path matches)
+llm_host_patterns = []
+
+[canon]
+# Volatile fields dropped before hashing
+volatile_fields = [
+  "user",
+  "request_id",
+  "x-request-id",
+  "timeout",
+  "stream_options.include_usage",
+]
+# Keep query parameters in normalized request?
+include_query = false
+
+[redact]
+# JSON paths (dot-separated, e.g. "metadata.user_email") replaced with "[REDACTED]"
+# in stored blobs (hashed BEFORE redaction so replay still matches).
+body_paths = []
+
+[prices]
+# USD per 1M tokens: [input_per_1m, output_per_1m]
+# Unknown models display "n/a".
+"gpt-4o-mini" = [0.15, 0.60]
+"gpt-4o" = [2.50, 10.00]
+"claude-3-5-sonnet" = [3.00, 15.00]
