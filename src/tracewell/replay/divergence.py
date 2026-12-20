@@ -130,6 +130,9 @@ def render_divergence_rich(report: DivergenceReport, console: Console | None = N
     )
     if report.closest_step_seq is not None:
         header += f"\n[bold]Closest recorded step:[/bold] #{report.closest_step_seq}"
+    if report.unconsumed_steps:
+        unconsumed = ", ".join(f"#{s}" for s in report.unconsumed_steps[:10])
+        header += f"\n[bold]Unconsumed recorded steps:[/bold] {unconsumed}"
 
     con.print(Panel(header, title="Tracewell Divergence Report", border_style="red"))
 

@@ -207,14 +207,30 @@ def show(
         )
         return
 
+    total_tokens_in = sum(s.meta.tokens_in or 0 for s in steps)
+    total_tokens_out = sum(s.meta.tokens_out or 0 for s in steps)
+    total_ms = sum(s.duration_ms for s in steps)
+    err_count = sum(1 for s in steps if s.error is not None)
+    costs = [_estimate_step_cost(s, cfg) for s in steps]
+    known_costs = [c for c in costs if c is not None]
+    total_cost = _format_cost(sum(known_costs) if known_costs else None)
+
+    console.print(
+        f"[bold]Summary:[/bold] {len(steps)} steps | {total_ms:.1f}ms | "
+        f"tokens={total_tokens_in} in / {total_tokens_out} out | "
+        f"cost={total_cost} | errors={err_count}"
+    )
+
     title = f"[bold cyan]{manifest.run_id}[/bold cyan] ({manifest.name or 'unnamed'})"
     tree = Tree(f"{title} [{manifest.status}]")
     nodes: dict[str, Tree] = {}
     for s in steps:
         tokens = (s.meta.tokens_in or 0) + (s.meta.tokens_out or 0)
         cost = _format_cost(_estimate_step_cost(s, cfg))
+        model_tag = f" model={s.meta.model}" if s.meta.model else ""
+        retry_tag = f" retry={s.meta.retry_attempt}" if s.meta.retry_attempt else ""
         label = (
-            f"#{s.seq} [{s.kind}] [bold]{s.name}[/bold] "
+            f"#{s.seq} [{s.kind}] [bold]{s.name}[/bold]{model_tag}{retry_tag} "
             f"({s.duration_ms:.1f}ms, tokens={tokens}, cost={cost})"
         )
         if s.error:
