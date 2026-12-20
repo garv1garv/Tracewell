@@ -503,9 +503,10 @@ def demo() -> None:
     """Run the built-in buggy support agent demo: record, inspect, and replay offline."""
     import sys
 
-    cwd = str(Path.cwd())
-    if cwd not in sys.path:
-        sys.path.insert(0, cwd)
+    for candidate in (Path.cwd(), Path(__file__).resolve().parents[2]):
+        s = str(candidate)
+        if s not in sys.path:
+            sys.path.insert(0, s)
     from demo.buggy_agent.agent import run_demo
 
     run_demo(console=console)
