@@ -1,0 +1,43 @@
+"""Deterministic assertion DSL for Tracewell."""
+
+from tracewell.assertions.dsl import (
+    AssertionResult,
+    EvalContext,
+    StepMatcher,
+    TraceAssertion,
+    answer_grounded_in,
+    call,
+    called_with,
+    cost_under,
+    every,
+    latency_under,
+    max_calls,
+    min_calls,
+    never,
+    no_error_steps,
+    output_contains,
+    output_json_schema,
+    output_matches,
+    steps_under,
+)
+
+__all__ = [
+    "AssertionResult",
+    "EvalContext",
+    "StepMatcher",
+    "TraceAssertion",
+    "answer_grounded_in",
+    "call",
+    "called_with",
+    "cost_under",
+    "every",
+    "latency_under",
+    "max_calls",
+    "min_calls",
+    "never",
+    "no_error_steps",
+    "output_contains",
+    "output_json_schema",
+    "output_matches",
+    "steps_under",
+]

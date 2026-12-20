@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import uuid
 from pathlib import Path
@@ -14,6 +15,7 @@ from rich.console import Console
 from rich.table import Table
 from rich.tree import Tree
 
+from tracewell.assertions.suggest import suggest_assertions
 from tracewell.cassette.models import Step, UnsupportedFormatVersionError
 from tracewell.cassette.store import CassetteStore
 from tracewell.config import TracewellConfig, load_config
@@ -24,6 +26,8 @@ app = typer.Typer(
     help="Turn AI-agent failures into regression tests and run them cheaply in CI.",
     no_args_is_help=True,
 )
+test_app = typer.Typer(help="Manage Tracewell regression tests.")
+app.add_typer(test_app, name="test")
 console = Console()
 err_console = Console(stderr=True)
 
@@ -234,6 +238,89 @@ def export_otel(
         print(text)
 
 
+@test_app.command("add")
+def test_add(
+    run_id: Annotated[str, typer.Argument(help="Run ID to freeze as a pytest regression test.")],
+    name: Annotated[str | None, typer.Option("--name", "-n", help="Test function name.")] = None,
+    out: Annotated[Path, typer.Option("--out", "-o", help="Output test directory.")] = Path("tests"),
+) -> None:
+    """Freeze a recorded run as a pytest file with suggested assertions."""
+    cfg = load_config()
+    store = CassetteStore(cfg.tracewell_dir)
+    try:
+        manifest = store.load_manifest(run_id)
+    except (FileNotFoundError, UnsupportedFormatVersionError) as exc:
+        err_console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=2) from exc
+
+    steps = store.load_steps(run_id)
+    safe_name = (name or manifest.name or f"regression_{run_id}").replace("-", "_")
+    if not safe_name.startswith("test_"):
+        safe_name = f"test_{safe_name}"
+
+    out.mkdir(parents=True, exist_ok=True)
+    cassette_dest = out / "__tracewell__" / "runs" / safe_name
+    cassette_dest.parent.mkdir(parents=True, exist_ok=True)
+    if cassette_dest.exists():
+        shutil.rmtree(cassette_dest)
+    shutil.copytree(store.run_dir(run_id), cassette_dest)
+
+    # Update run_id in copied manifest so it matches the test name
+    copied_manifest = manifest.model_copy(update={"run_id": safe_name})
+    (cassette_dest / "manifest.json").write_text(
+        copied_manifest.model_dump_json(indent=2), encoding="utf-8"
+    )
+
+    suggestions = suggest_assertions(manifest, steps)
+    suggestions_block = "\n".join(suggestions) if suggestions else "    pass"
+
+    test_file = out / f"{safe_name}.py"
+    content = (
+        f'"""Regression test generated from Tracewell run {run_id}."""\n\n'
+        "from __future__ import annotations\n\n"
+        "import tracewell\n"
+        "from tracewell.assertions import (\n"
+        "    call,\n"
+        "    max_calls,\n"
+        "    never,\n"
+        "    no_error_steps,\n"
+        "    output_matches,\n"
+        ")\n\n\n"
+        "@tracewell.agent_test()\n"
+        f"def {safe_name}(agent_run: object) -> None:\n"
+        f'    """Replay cassette {safe_name} offline."""\n'
+        "    _ = agent_run\n"
+        f"{suggestions_block}\n"
+    )
+    test_file.write_text(content, encoding="utf-8")
+    console.print(f"[green]Created[/green] {test_file} and cassette at {cassette_dest}")
+
+
+@app.command()
+def prune(
+    tests_dir: Annotated[
+        Path, typer.Option("--tests-dir", help="Tests directory to scan.")
+    ] = Path("tests"),
+) -> None:
+    """Remove cassettes under tests/__tracewell__/runs/ not referenced by any test."""
+    runs_dir = tests_dir / "__tracewell__" / "runs"
+    if not runs_dir.is_dir():
+        console.print("No test cassettes directory found.")
+        return
+
+    all_test_text = "\n".join(
+        p.read_text(encoding="utf-8", errors="replace")
+        for p in tests_dir.rglob("test_*.py")
+    )
+    removed = 0
+    for entry in list(runs_dir.iterdir()):
+        if entry.is_dir() and entry.name not in all_test_text:
+            shutil.rmtree(entry)
+            removed += 1
+            console.print(f"Pruned unreferenced cassette: [yellow]{entry.name}[/yellow]")
+    console.print(f"Pruned {removed} cassette(s).")
+
+
 @app.command()
 def demo() -> None:
     """Run the built-in buggy support agent demo: record, inspect, and replay offline."""
@@ -245,3 +332,7 @@ def demo() -> None:
     from demo.buggy_agent.agent import run_demo
 
     run_demo(console=console)
+
+
+if __name__ == "__main__":
+    app()

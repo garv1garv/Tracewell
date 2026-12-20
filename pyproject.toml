@@ -32,6 +32,9 @@ dev = [
 [project.scripts]
 tracewell = "tracewell.cli:app"
 
+[project.entry-points.pytest11]
+tracewell = "tracewell.pytest_plugin.plugin"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/tracewell"]
 
