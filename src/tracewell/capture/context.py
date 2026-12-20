@@ -148,6 +148,9 @@ def run(
         The active RunContext.
     """
     cfg = config or load_config()
+    from tracewell.capture.httpx_hook import init as _init_hook
+
+    _init_hook()
     resolved_mode: Literal["record", "replay", "off"]
     if mode is not None:
         resolved_mode = mode

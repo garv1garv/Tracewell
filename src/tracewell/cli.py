@@ -499,6 +499,36 @@ def scan(
 
 
 @app.command()
+def init() -> None:
+    """Initialize Tracewell in the current directory (creates tracewell.toml and starter test)."""
+    cfg_path = Path("tracewell.toml")
+    if not cfg_path.exists():
+        cfg_path.write_text(
+            '[tracewell]\ndir = ".tracewell"\n\n[prices]\n"gpt-4o-mini" = [0.15, 0.60]\n',
+            encoding="utf-8",
+        )
+        console.print("[green]Created[/green] tracewell.toml")
+    else:
+        console.print("tracewell.toml already exists.")
+
+    starter = Path("tests") / "test_tracewell_starter.py"
+    if not starter.exists():
+        starter.parent.mkdir(parents=True, exist_ok=True)
+        starter.write_text(
+            '"""Starter Tracewell regression test."""\n\n'
+            "import tracewell\n"
+            "from tracewell.assertions import no_error_steps\n\n\n"
+            "@tracewell.agent_test()\n"
+            "def test_tracewell_starter(agent_run: object) -> None:\n"
+            "    _ = agent_run\n"
+            "    # Record a run, then run: tracewell test add <run_id>\n"
+            "    # agent_run.assert_that(no_error_steps())\n",
+            encoding="utf-8",
+        )
+        console.print(f"[green]Created[/green] {starter}")
+
+
+@app.command()
 def demo() -> None:
     """Run the built-in buggy support agent demo: record, inspect, and replay offline."""
     import sys
