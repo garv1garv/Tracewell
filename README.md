@@ -101,6 +101,53 @@ agent_run.assert_that(
 - **Gate quality** ([bench/gate_quality.py](bench/gate_quality.py) -> [docs/results.md](docs/results.md)): at 30 pp regression (budget 10), SPRT detects `0.750` in `5.84` avg runs vs `0.305` naive single-run; false-block rate `0.020` (SPRT) / `0.005` (bootstrap) vs `0.085` (naive).
 - **Shrink & Blame (Experimental)** ([bench/shrink_blame.py](bench/shrink_blame.py)): `100.0%` top-1/top-3 blame accuracy and `100.0%` same-failure verification on 24 synthetic single-culprit scenarios (median shrink ratio `0.125`, avg `6.5` replays).
 
+## How It Works
+
+```mermaid
+flowchart LR
+    A[Agent Run] -->|httpx + @tool| B[Cassette v1]
+    B -->|offline| C[tracewell replay]
+    B -->|freeze| D[pytest --tracewell=replay]
+    B -->|SPRT + Bootstrap| E[tracewell gate]
+    B -->|OTLP JSON| F[Langfuse / Phoenix]
+```
+
+## Configuration (`tracewell.toml`)
+
+```toml
+[tracewell]
+dir = ".tracewell"
+
+[capture]
+llm_path_patterns = ["/chat/completions", "/completions", "/embeddings", "/messages"]
+
+[canon]
+volatile_fields = ["user", "request_id", "x-request-id", "timeout", "stream_options.include_usage"]
+
+[redact]
+body_paths = ["metadata.user_email"]
+
+[prices]
+"gpt-4o-mini" = [0.15, 0.60]
+"gpt-4o" = [2.50, 10.00]
+```
+
+## GitHub Actions CI
+
+```yaml
+- uses: actions/checkout@v4
+- uses: actions/setup-python@v5
+  with:
+    python-version: "3.11"
+- run: pip install tracewell
+- run: pytest --tracewell=replay
+- uses: ./action
+  with:
+    baseline: origin/main
+    budget: "5"
+    github-token: ${{ secrets.GITHUB_TOKEN }}
+```
+
 ## Limitations
 
 - **HTTPX-only capture:** Non-`httpx` clients (`requests`, `urllib`, `aiohttp`) are not captured.
