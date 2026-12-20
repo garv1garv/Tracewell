@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 from dataclasses import dataclass
@@ -36,7 +37,9 @@ class CacheStats:
 class StepCache:
     """Content-addressed cache stored in .tracewell/cache/."""
 
-    def __init__(self, cache_dir: Path | str = ".tracewell/cache", max_bytes: int = 50_000_000) -> None:
+    def __init__(
+        self, cache_dir: Path | str = ".tracewell/cache", max_bytes: int = 50_000_000
+    ) -> None:
         self.cache_dir = Path(cache_dir)
         self.max_bytes = max_bytes
 
@@ -54,10 +57,8 @@ class StepCache:
         p = self._entry_path(key)
         if not p.is_file():
             return None
-        try:
+        with contextlib.suppress(OSError):
             p.touch()
-        except OSError:
-            pass
         return json.loads(p.read_text(encoding="utf-8"))  # type: ignore[no-any-return]
 
     def put(self, key: str, payload: dict[str, Any]) -> Path:

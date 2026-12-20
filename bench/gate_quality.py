@@ -58,7 +58,7 @@ def run_benchmark(seed: int = 42, n_trials: int = 200, budget: int = 10) -> dict
 
         results.append(
             {
-                "effect_pp": int(round(eff * 100)),
+                "effect_pp": round(eff * 100),
                 "naive_rate": round(naive_blocks / n_trials, 3),
                 "bootstrap_rate": round(boot_blocks / n_trials, 3),
                 "sprt_rate": round(sprt_blocks / n_trials, 3),

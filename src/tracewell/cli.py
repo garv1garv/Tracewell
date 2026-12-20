@@ -252,7 +252,9 @@ def export_otel(
 def test_add(
     run_id: Annotated[str, typer.Argument(help="Run ID to freeze as a pytest regression test.")],
     name: Annotated[str | None, typer.Option("--name", "-n", help="Test function name.")] = None,
-    out: Annotated[Path, typer.Option("--out", "-o", help="Output test directory.")] = Path("tests"),
+    out: Annotated[Path, typer.Option("--out", "-o", help="Output test directory.")] = Path(
+        "tests"
+    ),
 ) -> None:
     """Freeze a recorded run as a pytest file with suggested assertions."""
     cfg = load_config()
@@ -308,9 +310,9 @@ def test_add(
 
 @app.command()
 def prune(
-    tests_dir: Annotated[
-        Path, typer.Option("--tests-dir", help="Tests directory to scan.")
-    ] = Path("tests"),
+    tests_dir: Annotated[Path, typer.Option("--tests-dir", help="Tests directory to scan.")] = Path(
+        "tests"
+    ),
 ) -> None:
     """Remove cassettes under tests/__tracewell__/runs/ not referenced by any test."""
     runs_dir = tests_dir / "__tracewell__" / "runs"
@@ -319,8 +321,7 @@ def prune(
         return
 
     all_test_text = "\n".join(
-        p.read_text(encoding="utf-8", errors="replace")
-        for p in tests_dir.rglob("test_*.py")
+        p.read_text(encoding="utf-8", errors="replace") for p in tests_dir.rglob("test_*.py")
     )
     removed = 0
     for entry in list(runs_dir.iterdir()):

@@ -36,7 +36,9 @@ def post_or_summarize(
         "Authorization": f"Bearer {github_token}",
         "Accept": "application/vnd.github+json",
     }
-    with httpx.Client(base_url=api_base, headers=headers, transport=transport, timeout=15.0) as client:
+    with httpx.Client(
+        base_url=api_base, headers=headers, transport=transport, timeout=15.0
+    ) as client:
         comments_url = f"/repos/{repo}/issues/{pr_number}/comments"
         resp = client.get(comments_url)
         resp.raise_for_status()

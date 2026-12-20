@@ -87,9 +87,7 @@ class AgentRunHandle:
                         s = step_map.get(sid)
                         if s:
                             lines.append(f"      step #{s.seq} [{s.kind}] {s.name}")
-            lines.append(
-                f"Reproduce: pytest -k {self.test_name} --tracewell=replay"
-            )
+            lines.append(f"Reproduce: pytest -k {self.test_name} --tracewell=replay")
             pytest.fail("\n".join(lines), pytrace=False)
 
 
@@ -165,8 +163,7 @@ def agent_run(request: pytest.FixtureRequest) -> Iterator[AgentRunHandle]:
     except ReplayDivergenceError as exc:
         report = exc.report
         diff_lines = "\n".join(
-            f"  {d.path}: recorded={d.recorded!r} actual={d.actual!r}"
-            for d in report.diffs[:10]
+            f"  {d.path}: recorded={d.recorded!r} actual={d.actual!r}" for d in report.diffs[:10]
         )
         msg = (
             f"Tracewell replay diverged at step #{report.step_number} "

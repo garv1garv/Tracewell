@@ -97,7 +97,8 @@ def main() -> None:
             "from tracewell.assertions import call, never\n\n"
             "@tracewell.agent_test()\n"
             "def test_bug_b_caught(agent_run):\n"
-            '    agent_run.assert_that(never(call("issue_refund"), before=call("verify_identity")))\n',
+            '    agent_run.assert_that(never(call("issue_refund"), '
+            'before=call("verify_identity")))\n',
             encoding="utf-8",
         )
         res_fail = subprocess.run(

@@ -11,10 +11,7 @@ from bench.gate_quality import run_benchmark
 def main() -> None:
     """Run gate_quality if needed and write docs/results.md."""
     latest = Path("bench/gate_quality_latest.json")
-    if latest.is_file():
-        data = json.loads(latest.read_text(encoding="utf-8"))
-    else:
-        data = run_benchmark()
+    data = json.loads(latest.read_text(encoding="utf-8")) if latest.is_file() else run_benchmark()
 
     lines = [
         "# Benchmark Results",
@@ -23,7 +20,10 @@ def main() -> None:
         "",
         f"Budget: {data['budget']} runs/test, {data['n_trials']} simulated trials per effect.",
         "",
-        "| Effect (pp) | Naive Single-Run | Fixed-N Bootstrap | SPRT | Avg Runs (SPRT) | MDE (pp) |",
+        (
+            "| Effect (pp) | Naive Single-Run | Fixed-N Bootstrap | "
+            "SPRT | Avg Runs (SPRT) | MDE (pp) |"
+        ),
         "|---:|---:|---:|---:|---:|---:|",
     ]
     for r in data["rows"]:

@@ -27,7 +27,9 @@ from tracewell.cassette.store import CassetteStore
 from tracewell.config import TracewellConfig
 
 
-def _make_ctx(tmp_path: Path, steps_spec: list[dict[str, object]], output: object = "ok") -> EvalContext:
+def _make_ctx(
+    tmp_path: Path, steps_spec: list[dict[str, object]], output: object = "ok"
+) -> EvalContext:
     cfg = TracewellConfig(dir=str(tmp_path / ".tracewell"), prices={"gpt-4o": (2.5, 10.0)})
     store = CassetteStore(cfg.tracewell_dir)
     manifest = Manifest(

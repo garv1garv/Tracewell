@@ -24,7 +24,9 @@ def suggest_assertions(manifest: Manifest, steps: list[Step]) -> list[str]:
     counts = Counter(s.name for s in tool_steps)
     for name, count in sorted(counts.items()):
         lines.append(f"    # Observed: '{name}' called {count} time(s)")
-        lines.append(f"    # Suggested, review me: agent_run.assert_that(max_calls({name!r}, {count}))")
+        lines.append(
+            f"    # Suggested, review me: agent_run.assert_that(max_calls({name!r}, {count}))"
+        )
 
     # 3. Tool-order invariants (e.g. consecutive distinct tool pairs)
     seen_pairs: set[tuple[str, str]] = set()

@@ -38,10 +38,7 @@ class EvalContext:
         """Load and cache the request args/body for a step."""
         if step.step_id not in self._step_args_cache:
             rec = self.store.get_json_blob(self.manifest.run_id, step.request_blob)
-            if step.kind == "tool":
-                args = rec.get("args", {})
-            else:
-                args = rec.get("body", {})
+            args = rec.get("args", {}) if step.kind == "tool" else rec.get("body", {})
             self._step_args_cache[step.step_id] = args if isinstance(args, dict) else {}
         return self._step_args_cache[step.step_id]
 
@@ -166,9 +163,7 @@ class _EveryAssertion(TraceAssertion):
             seqs = ", ".join(f"#{s.seq}" for s in bad)
             return AssertionResult(
                 passed=False,
-                message=(
-                    f"{self.matcher} at step(s) {seqs} had no earlier {self.requires}."
-                ),
+                message=(f"{self.matcher} at step(s) {seqs} had no earlier {self.requires}."),
                 offending_step_ids=[s.step_id for s in bad],
             )
         return AssertionResult(
@@ -438,14 +433,17 @@ def answer_grounded_in(
 
         out_tokens = _tokenize(str(ctx.output or ""))
         if not out_tokens:
-            return AssertionResult(passed=False, message="Output is empty; cannot verify grounding.")
+            return AssertionResult(
+                passed=False, message="Output is empty; cannot verify grounding."
+            )
 
         overlap = len(out_tokens & src_tokens) / len(out_tokens)
         if overlap < threshold:
             return AssertionResult(
                 passed=False,
                 message=(
-                    f"Token overlap {overlap:.2f} with '{source}' is below threshold {threshold:.2f}."
+                    f"Token overlap {overlap:.2f} with '{source}' "
+                    f"is below threshold {threshold:.2f}."
                 ),
             )
         return AssertionResult(
